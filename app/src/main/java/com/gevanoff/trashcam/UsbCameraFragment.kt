@@ -509,11 +509,9 @@ class UsbCameraFragment : CameraFragment() {
         val ssid = form.findViewById<android.widget.EditText>(R.id.camera_ssid)
         val password = form.findViewById<android.widget.EditText>(R.id.camera_password)
         val security = form.findViewById<android.widget.Spinner>(R.id.camera_security)
-        val auto = form.findViewById<android.widget.CheckBox>(R.id.camera_auto_connect)
         ssid.setText(saved?.ssid ?: wifiCameraCollection.snapshot().selectedCamera?.networkName.orEmpty())
         password.setText(saved?.password.orEmpty())
         security.setSelection(saved?.security?.ordinal ?: 0)
-        auto.isChecked = saved?.autoConnect ?: true
         val dialog = AlertDialog.Builder(requireContext())
             .setTitle(R.string.wifi_camera_settings).setView(form)
             .setPositiveButton(R.string.wifi_camera_save_connect, null)
@@ -527,7 +525,7 @@ class UsbCameraFragment : CameraFragment() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val profile = RememberedWifiCamera(ssid.text.toString(), password.text.toString(),
-                    RememberedWifiCamera.Security.entries[security.selectedItemPosition], auto.isChecked)
+                    RememberedWifiCamera.Security.entries[security.selectedItemPosition], false)
                 try {
                     profile.validate()
                     store.save(profile)
@@ -592,12 +590,15 @@ class UsbCameraFragment : CameraFragment() {
         if (!isResumed || wifiService == null) return
         wifiService?.attach(wifiObserver, wifiAttemptPolicy)
         wifiAttemptPolicy.consumeFailureMessage()?.let(::showToast)
-        val automatic = !pendingManualWifiConnect
-        pendingManualWifiConnect = false
-        connectSavedWifiCamera(automatic)
+        if (pendingManualWifiConnect) {
+            pendingManualWifiConnect = false
+            connectSavedWifiCamera(automatic = false)
+        }
     }
 
     private fun releaseWifiConnection() {
+        // A cancelled or forgotten connection must not run after a delayed bind.
+        pendingManualWifiConnect = false
         if (Build.VERSION.SDK_INT >= 29) wifiService?.disconnect()
     }
 

@@ -13,9 +13,11 @@ whether mobile data/VPN/data saver are enabled. Do not include Wi-Fi passwords.
   Android network dialog. Confirm automatic preview, photo capture and MP4
   recording/playback. An incorrect password or absent camera must stop requesting
   after failure; returning from the permission dialog must not repeat requests.
-- Exit and reopen with auto-connect enabled: previously approved camera reconnects
-  and preview starts. Disable auto-connect and repeat: no automatic request.
-  Retry remains available. Verify forgotten profiles do not reconnect.
+- With a previously saved profile (including one saved with auto-connect enabled
+  in an older version), exit and reopen with the camera unavailable. Verify no
+  Android connection prompt appears and the gallery can be opened and used.
+  Select Retry saved camera and verify an explicit request can be made. Verify
+  forgotten profiles do not reconnect.
 - With no saved profile, open the app, join camera Wi-Fi through Android settings,
   then return. Verify automatic preview. Repeat while the app is already visible
   (for example, using the Wi-Fi panel). Check multi-camera selection remains usable.
