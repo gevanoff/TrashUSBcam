@@ -16,8 +16,5 @@
             android:layout_height="wrap_content" android:minHeight="48dp"
             android:hint="@string/wifi_camera_password" android:inputType="textPassword"
             android:singleLine="true" android:saveEnabled="false" android:importantForAutofill="no" />
-        <CheckBox android:id="@+id/camera_auto_connect" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:minHeight="48dp"
-            android:text="@string/wifi_camera_auto_connect" />
     </LinearLayout>
 </ScrollView>
