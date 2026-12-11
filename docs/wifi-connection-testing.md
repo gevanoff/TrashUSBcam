@@ -53,9 +53,9 @@ whether mobile data/VPN/data saver are enabled. Do not include Wi-Fi passwords.
    A browser test proves device routing only; separately test any future in-app
    livestream transport over its selected internet network.
 
-## Current validation limits
+## Validation limits
 
-The development environment cannot download the pinned Gradle distribution, and
-has no Android SDK or physical camera attached. Automated tests are added for
-profile validation and retry policy; execution and hardware validation must be
-reported separately, never inferred from static inspection.
+Automated tests cover profile handling, startup, and retry behavior, but they do
+not establish Android's network-approval behavior or physical-camera compatibility.
+Record the tested commit, device details, and results separately for each physical
+check; do not infer device behavior from a successful build or unit test.
