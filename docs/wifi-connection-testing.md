@@ -18,6 +18,12 @@ whether mobile data/VPN/data saver are enabled. Do not include Wi-Fi passwords.
   Android connection prompt appears and the gallery can be opened and used.
   Select Retry saved camera and verify an explicit request can be made. Verify
   forgotten profiles do not reconnect.
+- Keep an explicitly connected camera session active, leave the app, and return.
+  Cancel saved connection or Forget camera immediately, while the UI is still
+  reconnecting to its service. Confirm the retained request is released, including
+  when the app is closed immediately after cancellation. Repeat Cancel followed
+  by Retry; only the newer explicit request should remain. An ordinary return
+  without Cancel or Forget should retain the existing manual session.
 - With no saved profile, open the app, join camera Wi-Fi through Android settings,
   then return. Verify automatic preview. Repeat while the app is already visible
   (for example, using the Wi-Fi panel). Check multi-camera selection remains usable.
