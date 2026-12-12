@@ -171,6 +171,24 @@ class WifiCameraCancellationTest {
         assertSame(originalConnection, ReflectionHelpers.getField<Any>(service, "connection"))
     }
 
+    @Test fun `old unavailable callback before binding cannot block an explicit retry`() {
+        assertRetrySurvivesRetainedFailure(lost = false)
+    }
+
+    @Test fun `old lost callback before binding cannot block an explicit retry`() {
+        assertRetrySurvivesRetainedFailure(lost = true)
+    }
+
+    @Test fun `current failure still blocks retry and preserves its terminal status`() {
+        val policy = ReflectionHelpers.getField<WifiCameraAttemptPolicy>(service, "attemptPolicy")
+        shadowOf(application.getSystemService(ConnectivityManager::class.java))
+            .networkCallbacks.single().onUnavailable()
+        assertFalse(service.hasRequest)
+        assertFalse(policy.canAttempt(automatic = false, autoConnect = false))
+        assertEquals("Camera connection unavailable or declined. Open Wi-Fi camera settings to retry.",
+            policy.consumeFailureMessage())
+    }
+
     @Test fun `cancellation from a prior process cannot release a current request`() {
         val currentConnection = ReflectionHelpers.getField<Any>(service, "connection")
         service.onStartCommand(Intent().setAction("com.gevanoff.trashcam.DISCONNECT_CAMERA_WIFI")
@@ -186,6 +204,35 @@ class WifiCameraCancellationTest {
         val fragment = activity.supportFragmentManager.findFragmentByTag(UsbCameraFragment.TAG)!!
         assertNull(ReflectionHelpers.getField<WifiCameraConnectionService?>(fragment, "wifiService"))
         return activity
+    }
+
+    private fun assertRetrySurvivesRetainedFailure(lost: Boolean) {
+        val oldCallback = shadowOf(application.getSystemService(ConnectivityManager::class.java))
+            .networkCallbacks.single()
+        val activity = openBeforeBinding()
+        shadowOf(Looper.getMainLooper()).idle()
+        val oldConnection = ReflectionHelpers.getField<Any>(service, "connection")
+        val network = ShadowNetwork.newInstance(72)
+        if (lost) oldCallback.onAvailable(network)
+        activityController!!.pause().stop().start().resume()
+        val fragment = activity.supportFragmentManager.findFragmentByTag(UsbCameraFragment.TAG)!!
+        assertNull(ReflectionHelpers.getField<WifiCameraConnectionService?>(fragment, "wifiService"))
+        val policy = ReflectionHelpers.getField<WifiCameraAttemptPolicy>(service, "attemptPolicy")
+        chooseAction(activity, 2)
+        chooseAction(activity, 1)
+        assertTrue(policy.canAttempt(automatic = false, autoConnect = false))
+
+        // The old framework callback can arrive before either binding or queued cancellation.
+        if (lost) oldCallback.onLost(network) else oldCallback.onUnavailable()
+        assertTrue(policy.canAttempt(automatic = false, autoConnect = false))
+        assertNull(policy.consumeFailureMessage())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(service.hasRequest)
+        assertNotSame(oldConnection, ReflectionHelpers.getField<Any>(service, "connection"))
+        val retryConnection = ReflectionHelpers.getField<Any>(service, "connection")
+        deliverQueuedServiceCommands()
+        assertTrue(service.hasRequest)
+        assertSame(retryConnection, ReflectionHelpers.getField<Any>(service, "connection"))
     }
 
     private fun chooseAction(activity: MainActivity, actionIndex: Int) {

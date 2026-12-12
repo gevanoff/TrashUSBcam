@@ -70,12 +70,27 @@ internal class WifiCameraConnectionService : Service() {
         releaseBefore(cancellationEpoch.get())
         if (hasRequest) return
         attemptPolicy = policy
+        val requestEpoch = cancellationEpoch.get()
         val next = WifiCameraConnection(applicationContext, object : WifiCameraConnection.Listener {
+            private fun discardCancelledCallback(): Boolean {
+                val currentEpoch = cancellationEpoch.get()
+                if (requestEpoch == currentEpoch) return false
+                // A framework callback may beat the queued cancellation or binder callback.
+                // Release the old request without failing a newer explicit Retry's policy.
+                releaseBefore(currentEpoch)
+                return true
+            }
+
             override fun onNetworkReady(network: Network, properties: LinkProperties) {
+                if (discardCancelledCallback()) return
                 listener?.onNetworkReady(network, properties)
             }
-            override fun onNetworkLost(network: Network) { listener?.onNetworkLost(network) }
+            override fun onNetworkLost(network: Network) {
+                if (discardCancelledCallback()) return
+                listener?.onNetworkLost(network)
+            }
             override fun onStatus(message: String) {
+                if (discardCancelledCallback()) return
                 if (hasRequest) promote(message)
                 val observer = listener
                 if (!hasRequest) attemptPolicy?.failed(message)
@@ -85,12 +100,13 @@ internal class WifiCameraConnectionService : Service() {
                 }
             }
             override fun onFailure() {
+                if (discardCancelledCallback()) return
                 attemptPolicy?.failed()
                 release()
                 listener?.onFailure()
             }
         })
-        connectionEpoch = cancellationEpoch.get()
+        connectionEpoch = requestEpoch
         connection = next
         try {
             // Convert the bound service to a started foreground service BEFORE requestNetwork.
