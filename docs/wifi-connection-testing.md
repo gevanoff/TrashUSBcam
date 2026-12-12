@@ -13,9 +13,11 @@ whether mobile data/VPN/data saver are enabled. Do not include Wi-Fi passwords.
   Android network dialog. Confirm automatic preview, photo capture and MP4
   recording/playback. An incorrect password or absent camera must stop requesting
   after failure; returning from the permission dialog must not repeat requests.
-- Exit and reopen with auto-connect enabled: previously approved camera reconnects
-  and preview starts. Disable auto-connect and repeat: no automatic request.
-  Retry remains available. Verify forgotten profiles do not reconnect.
+- With a previously saved profile (including one saved with auto-connect enabled
+  in an older version), exit and reopen with the camera unavailable. Verify no
+  Android connection prompt appears and the gallery can be opened and used.
+  Select Retry saved camera and verify an explicit request can be made. Verify
+  forgotten profiles do not reconnect.
 - With no saved profile, open the app, join camera Wi-Fi through Android settings,
   then return. Verify automatic preview. Repeat while the app is already visible
   (for example, using the Wi-Fi panel). Check multi-camera selection remains usable.
@@ -51,9 +53,9 @@ whether mobile data/VPN/data saver are enabled. Do not include Wi-Fi passwords.
    A browser test proves device routing only; separately test any future in-app
    livestream transport over its selected internet network.
 
-## Current validation limits
+## Validation limits
 
-The development environment cannot download the pinned Gradle distribution, and
-has no Android SDK or physical camera attached. Automated tests are added for
-profile validation and retry policy; execution and hardware validation must be
-reported separately, never inferred from static inspection.
+Automated tests cover profile handling, startup, and retry behavior, but they do
+not establish Android's network-approval behavior or physical-camera compatibility.
+Record the tested commit, device details, and results separately for each physical
+check; do not infer device behavior from a successful build or unit test.

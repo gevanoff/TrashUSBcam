@@ -60,7 +60,6 @@
     <string name="wifi_camera_ssid">Camera Wi-Fi name (SSID)</string>
     <string name="wifi_camera_password">Wi-Fi password</string>
     <string name="wifi_camera_security_label">Wi-Fi security</string>
-    <string name="wifi_camera_auto_connect">Connect automatically when opened</string>
     <string name="wifi_camera_save_connect">Save and connect</string>
     <string name="wifi_camera_forget">Forget camera</string>
     <string name="wifi_camera_retry">Retry saved camera</string>

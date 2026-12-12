@@ -95,7 +95,8 @@ settings**. Enter the camera's exact SSID and choose Open, WPA2 Personal, or WPA
 Personal. For a detected camera, its advertised SSID is prefilled; verify it
 against the camera's actual hotspot name. Enter its Wi-Fi password if required.
 **Save and connect** requests Android's permission and connection approval.
-Enable **Connect automatically when opened** to reconnect on later app visits.
+On later visits, choose **Retry saved camera** to connect when you need it; the
+gallery remains available without a camera connection.
 Android can reuse approval for the same access point; changing/forgetting it may
 require approval again. This does not enable Wi-Fi or mobile data for you.
 
@@ -119,9 +120,8 @@ resume. Use **Retry saved camera** to try again, or **Cancel saved connection**
 to release the app's network request. Requests stay active when the app leaves
 the screen. A camera Wi-Fi notification provides a Disconnect action; Cancel saved
 connection and Forget camera also release the request. Force-stop or Android stopping
-the service still releases it; the service does not restart itself or reconnect silently. Cancellation suppresses auto-connect for that activity session, including configuration changes;
-reopening a fresh app session honors the saved auto-connect option. **Forget
-camera** deletes the app's stored profile, not Android's saved networks or its
+the service still releases it; the service does not restart itself or reconnect silently.
+**Forget camera** deletes the app's stored profile, not Android's saved networks or its
 approval records. The Wi-Fi picker still supports choosing among detected cameras.
 
 One camera profile is stored in an AES-GCM encrypted file in Android's no-backup
