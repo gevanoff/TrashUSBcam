@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.os.Looper
+import android.os.Message
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 import org.junit.After
@@ -42,7 +43,7 @@ internal class ShadowCancellationProfileStore {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 33], shadows = [ShadowUsbCamera::class, ShadowCancellationProfileStore::class],
-    instrumentedPackages = ["com.serenegiant.usb", "com.gevanoff.trashcam"])
+    instrumentedPackages = ["com.serenegiant.usb", "com.gevanoff.trashcam.WifiCameraProfileStore"])
 @LooperMode(LooperMode.Mode.PAUSED)
 class WifiCameraCancellationTest {
     private lateinit var application: Application
@@ -115,8 +116,15 @@ class WifiCameraCancellationTest {
         val activity = openBeforeBinding()
         chooseAction(activity, 0)
         val settings = ShadowDialog.getLatestDialog() as AlertDialog
+        val alert = ReflectionHelpers.getField<Any>(settings, "mAlert")
+        val forget = ReflectionHelpers.getField<Message>(alert, "mButtonNeutralMessage")
         settings.getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+        // Dispatch the real button action before Robolectric's queued binder callback.
+        forget.target.removeMessages(forget.what)
+        forget.target.dispatchMessage(Message.obtain(forget))
         assertNull(ShadowCancellationProfileStore.profile)
+        val fragment = activity.supportFragmentManager.findFragmentByTag(UsbCameraFragment.TAG)!!
+        assertNull(ReflectionHelpers.getField<WifiCameraConnectionService?>(fragment, "wifiService"))
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(service.hasRequest)
         deliverQueuedServiceCommands()
