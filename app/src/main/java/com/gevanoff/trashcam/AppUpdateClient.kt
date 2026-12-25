@@ -27,6 +27,7 @@ internal fun requiresManualUpdateInstall(sdk: Int): Boolean = sdk < 24
 internal fun verifiedSaveIntent(versionCode: Long): Intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
     .addCategory(Intent.CATEGORY_OPENABLE)
     .setType("application/vnd.android.package-archive")
+    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     .putExtra(Intent.EXTRA_TITLE, "Cobra-Cam-${versionCode}.apk")
 
 @Suppress("DEPRECATION")
@@ -103,10 +104,7 @@ internal class AppUpdateClient(private val context: Context) {
         if (bytes !in 1..MAX_UPDATE_BYTES) throw UpdateProblem("The cached package size is invalid.")
         val start = System.nanoTime()
         file.inputStream().use { input ->
-            copyUpdateBytes(input, object : java.io.OutputStream() {
-                override fun write(b: Int) = Unit
-                override fun write(b: ByteArray, off: Int, len: Int) = Unit
-            }, bytes, digest) { checkDeadline(start) }
+            verifyUpdateBytes(input, bytes, digest) { checkDeadline(start) }
         }
         val build = packages.getPackageArchiveInfo(file.path, flags)?.updateIdentity(Build.VERSION.SDK_INT)
             ?: throw UpdateProblem("The cached package is not a valid signed Cobra Cam APK.")
@@ -125,15 +123,16 @@ internal class AppUpdateClient(private val context: Context) {
         val bytes = verified.file.length()
         val start = System.nanoTime()
         try {
-            val output = context.contentResolver.openOutputStream(destination, "w")
-                ?: throw UpdateProblem("Cannot open destination.")
-            output.use { out ->
-                verified.file.inputStream().use { input ->
-                    copyUpdateBytes(input, out, bytes, digest) { checkDeadline(start) }
-                }
-            }
+            writeVerifiedExport(
+                source = { verified.file.inputStream() },
+                bytes = bytes,
+                digest = digest,
+                openOutput = { mode -> context.contentResolver.openOutputStream(destination, mode) },
+                openReadback = { context.contentResolver.openInputStream(destination) },
+                check = { checkDeadline(start) }
+            )
         } catch (_: Exception) {
-            throw UpdateProblem("Could not finish saving the APK. Do not install the incomplete file; delete it and try again.")
+            throw UpdateProblem("Could not verify the saved APK. Do not install that file; choose a different Files location and try again.")
         }
     }
 

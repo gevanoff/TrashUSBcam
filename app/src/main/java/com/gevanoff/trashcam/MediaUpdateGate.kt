@@ -11,6 +11,9 @@ import java.util.concurrent.atomic.AtomicInteger
 internal object MediaUpdateGate {
     private val pending = AtomicInteger()
     val busy: Boolean get() = pending.get() != 0
+    private val unresolvedUsb = AtomicBoolean(false)
+    val usbShutdownUncertain: Boolean get() = unresolvedUsb.get()
+    fun markUsbShutdownUncertain() { unresolvedUsb.set(true) }
 
     fun begin(): Lease {
         pending.incrementAndGet()

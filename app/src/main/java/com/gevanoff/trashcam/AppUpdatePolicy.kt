@@ -94,3 +94,31 @@ internal fun copyUpdateBytes(input: InputStream, output: OutputStream, limit: Lo
     }
     return hash
 }
+
+
+/** Ask a document provider to truncate, then independently verify what it stored.
+ * Some providers implement modes differently, so matching source bytes alone is
+ * insufficient. If readback is unavailable, do not report a verified save.
+ */
+internal fun writeVerifiedExport(
+    source: () -> InputStream,
+    bytes: Long,
+    digest: String,
+    openOutput: (String) -> OutputStream?,
+    openReadback: () -> InputStream?,
+    check: () -> Unit = {}
+) {
+    val output = openOutput("wt") ?: throw UpdateProblem("Cannot open destination.")
+    output.use { out ->
+        source().use { input -> copyUpdateBytes(input, out, bytes, digest, check) }
+    }
+    val readback = openReadback() ?: throw UpdateProblem("Cannot verify saved destination.")
+    readback.use { verifyUpdateBytes(it, bytes, digest, check) }
+}
+
+internal fun verifyUpdateBytes(input: InputStream, bytes: Long, digest: String, check: () -> Unit = {}) {
+    copyUpdateBytes(input, object : OutputStream() {
+        override fun write(b: Int) = Unit
+        override fun write(b: ByteArray, off: Int, len: Int) = Unit
+    }, bytes, digest, check)
+}

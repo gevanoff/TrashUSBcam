@@ -149,7 +149,9 @@ The app never installs in the background: Android owns the final confirmation
 and may ask for permission to install packages. Android 5–6 (API 21–23) uses
 **Save APK to Files** instead of the private content-URI installer. Wait for the
 verified-save confirmation, then open the saved APK yourself in Files and confirm
-Update. A failed or cancelled copy may be incomplete; do not install it. Do not
+Update. Saving requires a Files provider that supports truncation and readback;
+the app checks the saved file's exact size and SHA-256 after writing. A failed
+or cancelled copy may be incomplete; do not install it. Do not
 uninstall to change signing keys.
 
 For online checks, choose **Configure update feed** and enter a trusted HTTPS
@@ -176,3 +178,7 @@ and other origins are refused. Local files must meet the same signer/package/
 version rule. Failed checks never remove the installed app. The app does not
 change camera, streaming, recording or gallery settings when configuring updates.
 Check camera pause/resume after Android's file picker or installer on a device.
+If a USB recorder fails before its startup is acknowledged, its shutdown may
+be uncertain even after Stop. Resolve the failed capture first; updates stay
+blocked until a clean app process starts. Closing a window alone is not proof
+of recorder shutdown.

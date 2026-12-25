@@ -111,6 +111,41 @@ class AppUpdatePolicyTest {
         assertNull(save.data)
     }
 
+    @Test fun exportRequestsTruncationAndReadsExactDestinationAfterClose() {
+        val bytes = "verified APK".toByteArray()
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).updateHex()
+        val saved = ByteArrayOutputStream()
+        var closed = false
+        val output = object : java.io.OutputStream() {
+            override fun write(value: Int) { saved.write(value) }
+            override fun close() { closed = true }
+        }
+        writeVerifiedExport({ ByteArrayInputStream(bytes) }, bytes.size.toLong(), hash,
+            { mode -> assertEquals("wt", mode); output },
+            { assertTrue("provider output must be closed first", closed); ByteArrayInputStream(saved.toByteArray()) })
+        assertArrayEquals(bytes, saved.toByteArray())
+    }
+
+    @Test fun exportRejectsProviderThatKeepsTrailingBytesOrCorruptsOutput() {
+        val bytes = "verified APK".toByteArray()
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).updateHex()
+        for (bad in listOf(bytes + byteArrayOf(0), ByteArray(bytes.size), bytes.copyOf(bytes.size - 1))) {
+            reject {
+                writeVerifiedExport({ ByteArrayInputStream(bytes) }, bytes.size.toLong(), hash,
+                    { mode -> assertEquals("wt", mode); ByteArrayOutputStream() },
+                    { ByteArrayInputStream(bad) })
+            }
+        }
+        reject {
+            writeVerifiedExport({ ByteArrayInputStream(bytes) }, bytes.size.toLong(), hash,
+                { null }, { fail("must not reopen after failed truncation"); null })
+        }
+        reject {
+            writeVerifiedExport({ ByteArrayInputStream(bytes) }, bytes.size.toLong(), hash,
+                { ByteArrayOutputStream() }, { null })
+        }
+    }
+
     @Test fun schemaAndNotesMustBeBounded() {
         reject { parseAppRelease("{}", local, endpoint) }
         reject { parseAppRelease(manifest().put("release_notes", "x".repeat(2001)).toString(), local, endpoint) }

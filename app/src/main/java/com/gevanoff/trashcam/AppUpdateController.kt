@@ -32,7 +32,8 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
     fun unbindButton(value: Button) { if (button === value) { value.setOnClickListener(null); button = null } }
     private fun cameraReady(): Boolean {
         if (canLeaveCamera()) return true
-        message("Wait for capture, media saving/deletion, and live sharing to finish before updating.")
+        if (MediaUpdateGate.usbShutdownUncertain) message(activity.getString(R.string.usb_recording_uncertain))
+        else message("Wait for capture, media saving/deletion, and live sharing to finish before updating.")
         return false
     }
 

@@ -76,4 +76,6 @@
     <string name="wifi_connection_service_failed">Could not keep camera Wi-Fi active. Check app permissions and retry.</string>
     <string name="app_updates">Updates</string>
     <string name="check_for_updates">Check for updates</string>
+    <string name="usb_recording_uncertain">USB recording failed; shutdown is uncertain. Use Stop while available. Updates stay blocked until the failed capture is resolved and a clean app process starts.</string>
+    <string name="usb_recording_finishing">Previous USB recording is still finishing.</string>
 </resources>

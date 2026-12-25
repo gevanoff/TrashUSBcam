@@ -86,6 +86,7 @@ class UsbCameraFragment : CameraFragment() {
     private var isPhotoCapturing = false
     private var isRecording = false
     private var pendingVideoStart = false
+    private var usbRecordingBarrier: UsbRecordingBarrier? = null
     private var mediaAdapter: MediaThumbnailAdapter? = null
     private var selectedGalleryItem: GalleryItem? = null
     private var pendingDeleteItem: GalleryItem? = null
@@ -801,6 +802,14 @@ class UsbCameraFragment : CameraFragment() {
     }
 
     private fun startVideoRecording() {
+        if (MediaUpdateGate.usbShutdownUncertain) {
+            showToast(getString(R.string.usb_recording_uncertain))
+            return
+        }
+        if (usbRecordingBarrier != null) {
+            showToast(getString(R.string.usb_recording_finishing))
+            return
+        }
         if (!isCameraOpened()) {
             if (soulearStreaming) {
                 startSoulearVideoRecording()
@@ -823,17 +832,41 @@ class UsbCameraFragment : CameraFragment() {
         val file = createCaptureFile(CaptureKind.Video)
         val publishContext = requireContext().applicationContext
         val publication = MediaUpdateGate.begin()
-        val terminal = AtomicBoolean(false)
-        setRecordingState(true)
-        try {
-            captureVideoStart(createCaptureCallback(CaptureKind.Video, file, publishContext, publication, terminal),
-                file.absolutePath, VIDEO_DURATION_UNLIMITED)
-        } catch (error: RuntimeException) {
-            if (terminal.compareAndSet(false, true)) {
-                publication.finish()
-                setRecordingState(false)
-                showToast(getString(R.string.capture_failed, error.localizedMessage ?: getString(R.string.error_unknown)))
+        lateinit var barrier: UsbRecordingBarrier
+        barrier = UsbRecordingBarrier(
+            stopNative = { captureVideoStop() },
+            finished = { terminal ->
+                if (usbRecordingBarrier === barrier) usbRecordingBarrier = null
+                finishUsbCapture(file, publishContext, publication, terminal)
+            },
+            uncertain = { reason ->
+                MediaUpdateGate.markUsbShutdownUncertain()
+                android.util.Log.e(TAG, "Uncertain USB recorder shutdown: $reason")
+                // Keep Stop available and the process-scoped lease held.
+                setRecordingState(true)
+                showToast(getString(R.string.usb_recording_uncertain))
             }
+        )
+        usbRecordingBarrier = barrier
+        setRecordingState(true)
+        val callback = object : ICaptureCallBack {
+            override fun onBegin() {
+                if (barrier.onBegin()) setRecordingState(true)
+            }
+            override fun onError(error: String?) {
+                barrier.onTerminal(UsbRecordingBarrier.Terminal.Error(error))
+            }
+            override fun onComplete(path: String?) {
+                barrier.onTerminal(UsbRecordingBarrier.Terminal.Complete(path))
+            }
+        }
+        try {
+            captureVideoStart(callback, file.absolutePath, VIDEO_DURATION_UNLIMITED)
+        } catch (error: RuntimeException) {
+            barrier.onTerminal(UsbRecordingBarrier.Terminal.Error(error.localizedMessage))
+        } finally {
+            // In particular, only now may a constructor-error callback request Stop.
+            barrier.onStartReturned()
         }
     }
 
@@ -908,23 +941,28 @@ class UsbCameraFragment : CameraFragment() {
             refreshCaptureControls()
             return
         }
+        usbRecordingBarrier?.let { barrier ->
+            if (barrier.requestStop()) setRecordingState(false)
+            return
+        }
+        // Retain the existing fallback for a recorder with no app-owned session.
         try {
             captureVideoStop()
             setRecordingState(false)
         } catch (error: RuntimeException) {
-            // No terminal callback yet: do not pretend recording/publication is finished.
             showToast(getString(R.string.capture_failed, error.localizedMessage ?: getString(R.string.error_unknown)))
         }
     }
 
-    private fun createCaptureCallback(
-        kind: CaptureKind, requestedFile: File, publishContext: Context,
-        publication: MediaUpdateGate.Lease, terminal: AtomicBoolean
-    ): ICaptureCallBack {
+    private fun finishUsbCapture(
+        requestedFile: File, publishContext: Context,
+        publication: MediaUpdateGate.Lease, terminal: UsbRecordingBarrier.Terminal
+    ) {
+        val kind = CaptureKind.Video
         fun fail(error: String?) {
             publication.finish()
             runOnUi {
-                if (kind == CaptureKind.Video) setRecordingState(false)
+                setRecordingState(false)
                 showToast(getString(R.string.capture_failed, error ?: getString(R.string.error_unknown)))
             }
         }
@@ -938,17 +976,11 @@ class UsbCameraFragment : CameraFragment() {
                 fail(error.localizedMessage)
             }
         }
-        return object : ICaptureCallBack {
-            override fun onBegin() {
-                if (kind == CaptureKind.Video && !terminal.get()) {
-                    runOnUi { if (!terminal.get()) setRecordingState(true) }
-                }
-            }
-
-            override fun onError(error: String?) {
-                if (!terminal.compareAndSet(false, true)) return
-                try {
-                    if (kind == CaptureKind.Video && isRecoverableMediaStoreMutation(error)) {
+        try {
+            when (terminal) {
+                is UsbRecordingBarrier.Terminal.Error -> {
+                    val error = terminal.message
+                    if (isRecoverableMediaStoreMutation(error)) {
                         val source = resolveCaptureSource(kind, requestedFile, null)
                         if (source.exists()) {
                             publish(source)
@@ -956,19 +988,12 @@ class UsbCameraFragment : CameraFragment() {
                         }
                     }
                     fail(error)
-                } catch (failure: RuntimeException) {
-                    fail(failure.localizedMessage)
                 }
+                is UsbRecordingBarrier.Terminal.Complete ->
+                    publish(resolveCaptureSource(kind, requestedFile, terminal.path))
             }
-
-            override fun onComplete(path: String?) {
-                if (!terminal.compareAndSet(false, true)) return
-                try {
-                    publish(resolveCaptureSource(kind, requestedFile, path))
-                } catch (failure: RuntimeException) {
-                    fail(failure.localizedMessage)
-                }
-            }
+        } catch (failure: RuntimeException) {
+            fail(failure.localizedMessage)
         }
     }
 
@@ -1441,7 +1466,7 @@ class UsbCameraFragment : CameraFragment() {
 
     internal fun canStartAppUpdate(): Boolean =
         binding != null && !isRecording && !pendingVideoStart && !isPhotoCapturing &&
-            !MediaUpdateGate.busy && pendingDeleteItem == null &&
+            !MediaUpdateGate.busy && !MediaUpdateGate.usbShutdownUncertain && pendingDeleteItem == null &&
             soulearRecorder == null && liveShare?.isActive != true
 
     override fun onDestroyView() {
@@ -1470,6 +1495,8 @@ class UsbCameraFragment : CameraFragment() {
         if (wifiRecorder != null) {
             wifiRecorder.stopAndWait(RECORDING_FINALIZE_TIMEOUT_MS)
             soulearRecorder = null
+        } else if (usbRecordingBarrier != null) {
+            usbRecordingBarrier?.requestStop()
         } else if (isRecording) {
             captureVideoStop()
         }
