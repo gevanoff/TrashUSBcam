@@ -1040,12 +1040,19 @@ class UsbCameraFragment : CameraFragment() {
     @Throws(IOException::class)
     private fun publishMediaStoreFile(kind: CaptureKind, source: File, publishContext: Context): Uri? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            MediaScannerConnection.scanFile(
-                publishContext,
-                arrayOf(source.absolutePath),
-                arrayOf(kind.mimeType),
-                null
-            )
+            trackLegacyMediaScan<Uri> { completed ->
+                MediaScannerConnection.scanFile(
+                    publishContext,
+                    arrayOf(source.absolutePath),
+                    arrayOf(kind.mimeType)
+                ) { _, scannedUri ->
+                    try {
+                        if (scannedUri == null) android.util.Log.w(TAG, "Legacy media scan returned no indexed URI; capture file retained")
+                    } finally {
+                        completed(scannedUri)
+                    }
+                }
+            }
             return Uri.fromFile(source)
         }
 

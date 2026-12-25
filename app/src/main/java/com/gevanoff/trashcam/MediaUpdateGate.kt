@@ -36,3 +36,18 @@ internal object MediaUpdateGate {
         }
     }
 }
+
+/** The legacy scanner uses its own asynchronous service connection. Hold an
+ * independent lease until the completion callback even if the capture worker
+ * has returned or the originating fragment has been replaced. A null result
+ * is still a terminal callback, not proof that the file was indexed.
+ */
+internal fun <T> trackLegacyMediaScan(start: ((T?) -> Unit) -> Unit) {
+    val lease = MediaUpdateGate.begin()
+    try {
+        start { lease.finish() }
+    } catch (error: Throwable) {
+        lease.finish()
+        throw error
+    }
+}
