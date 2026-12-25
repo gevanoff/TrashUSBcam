@@ -22,6 +22,7 @@ internal class LiveShareControls(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var stream: LiveStream? = null
+    val isActive: Boolean get() = stream != null
     private var link: String? = null
     private var resumed = false
     private var destroyed = false

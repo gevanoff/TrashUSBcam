@@ -65,6 +65,78 @@ class UsbCameraStartupTest {
         serviceController.destroy()
     }
 
+    @Test fun `updates entry blocks external work during capture`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            val fragment = activity.supportFragmentManager.findFragmentByTag(UsbCameraFragment.TAG) as UsbCameraFragment
+            val button = activity.findViewById<android.widget.Button>(R.id.update_button)
+            assertEquals(View.VISIBLE, button.visibility)
+            assertEquals("Check for updates", button.contentDescription.toString())
+            assertTrue(fragment.canStartAppUpdate())
+            ReflectionHelpers.setField(fragment, "isPhotoCapturing", true)
+            assertFalse(fragment.canStartAppUpdate())
+            assertTrue(button.performClick())
+            assertTrue(ShadowToast.showedToast("Wait for capture, media saving/deletion, and live sharing to finish before updating."))
+            ReflectionHelpers.setField(fragment, "isPhotoCapturing", false)
+            assertTrue(fragment.canStartAppUpdate())
+            // User has tapped Stop; UI recording state is now false, but the
+            // recorder's callback has queued an unfinished MediaStore copy.
+            val lease = MediaUpdateGate.begin()
+            var queued: Runnable? = null
+            try {
+                lease.submit(java.util.concurrent.Executor { queued = it }) {
+                    assertFalse(fragment.canStartAppUpdate())
+                }
+                assertFalse(fragment.canStartAppUpdate())
+                assertTrue(button.performClick())
+                assertTrue(ShadowToast.showedToast("Wait for capture, media saving/deletion, and live sharing to finish before updating."))
+                queued!!.run()
+                assertTrue(fragment.canStartAppUpdate())
+            } finally { lease.finish() }
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun `gallery update header stays outside long wifi selector at compact widths`() {
+        val context = android.view.ContextThemeWrapper(application, R.style.Theme_TrashUSBcam_NoActionBar)
+        val layout = android.view.LayoutInflater.from(context)
+            .inflate(R.layout.fragment_camera, null) as android.view.ViewGroup
+        val wifi = layout.findViewById<android.widget.Button>(R.id.wifi_camera_picker)
+        val update = layout.findViewById<android.widget.Button>(R.id.update_button)
+        val rail = layout.findViewById<View>(R.id.gallery_rail)
+        val media = layout.findViewById<RecyclerView>(R.id.media_recycler)
+        val recording = layout.findViewById<View>(R.id.recording_indicator)
+        wifi.visibility = View.VISIBLE
+        wifi.text = "Long camera SSID with an extended name for the layout regression"
+        recording.visibility = View.VISIBLE
+        update.text = "Update!"
+        val density = context.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density + 0.5f).toInt()
+        fun rect(view: View) = android.graphics.Rect(0, 0, view.width, view.height).also {
+            layout.offsetDescendantRectToMyCoords(view, it)
+        }
+        for (widthDp in listOf(320, 480, 720)) {
+            val width = dp(widthDp)
+            val height = dp(320)
+            layout.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            layout.layout(0, 0, width, height)
+            val header = rect(update)
+            val picker = rect(wifi)
+            assertTrue("update tap target", header.height() >= dp(48) && header.width() >= dp(48))
+            assertTrue("update inside gallery at ${widthDp}dp", rect(rail).contains(header))
+            assertTrue("gallery scroll area below header", rect(media).top >= header.bottom && media.height > 0)
+            assertTrue("picker remains visible", picker.width() >= dp(48))
+            assertTrue("center preserved", kotlin.math.abs(picker.centerX() - width / 2) <= 1)
+            assertFalse("header vs Wi-Fi overlap at ${widthDp}dp", android.graphics.Rect.intersects(header, picker))
+            assertFalse("header vs recording overlap", android.graphics.Rect.intersects(header, rect(recording)))
+        }
+        assertEquals("Check for updates", update.contentDescription.toString())
+    }
+
     @Test fun `startup keeps gallery available without reading saved wifi until retry`() {
         val activityController = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = activityController.get()

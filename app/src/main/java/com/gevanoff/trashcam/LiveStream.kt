@@ -57,35 +57,44 @@ internal class LiveStream(
     private var answerSet = false
     private var offerSent = false
     private val startedAt = System.nanoTime()
+    private val lifetime = LiveShareLifetime()
 
     init {
-        network.execute {
-            try {
-                val response = request("/api/sessions", "POST", publishKey)
-                // Retain revocation credentials before validating fields that are not
-                // needed by DELETE, so a malformed successful response cannot leak a
-                // server-side session until heartbeat expiry.
-                val cleanup = SessionCleanup(
-                    id = response.getString("id"),
-                    publisherToken = response.getString("publisherToken")
-                ).also { sessionCleanup.set(it) }
-                val created = Session(
-                    id = cleanup.id,
-                    publisherToken = cleanup.publisherToken,
-                    viewerToken = response.getString("viewerToken"),
-                    iceServers = response.getJSONArray("iceServers")
-                )
-                val viewingUrl = "$endpoint/#${created.id}/${created.viewerToken}"
-                session = created
-                if (closed.get()) { deleteSession(); return@execute }
-                rtc("initialize WebRTC and create offer") { setup(created.iceServers) }
-                main.post {
-                    if (!closed.get()) onReady(viewingUrl)
+        try {
+            network.execute {
+                try {
+                    val response = request("/api/sessions", "POST", publishKey)
+                    // Retain revocation credentials before validating fields that are not
+                    // needed by DELETE, so a malformed successful response cannot leak a
+                    // server-side session until heartbeat expiry.
+                    val cleanup = SessionCleanup(
+                        id = response.getString("id"),
+                        publisherToken = response.getString("publisherToken")
+                    ).also { sessionCleanup.set(it) }
+                    val created = Session(
+                        id = cleanup.id,
+                        publisherToken = cleanup.publisherToken,
+                        viewerToken = response.getString("viewerToken"),
+                        iceServers = response.getJSONArray("iceServers")
+                    )
+                    val viewingUrl = "$endpoint/#${created.id}/${created.viewerToken}"
+                    session = created
+                    if (closed.get()) { deleteSession(); return@execute }
+                    rtc("initialize WebRTC and create offer") { setup(created.iceServers) }
+                    main.post {
+                        if (!closed.get()) onReady(viewingUrl)
+                    }
+                    network.scheduleWithFixedDelay({ poll() }, 0, 1, TimeUnit.SECONDS)
+                } catch (error: Exception) {
+                    fail("create signaling session", error, error.message ?: "Could not start sharing")
+                } catch (error: LinkageError) {
+                    fail("initialize signaling session", error, "Could not start sharing")
                 }
-                network.scheduleWithFixedDelay({ poll() }, 0, 1, TimeUnit.SECONDS)
-            } catch (error: Exception) {
-                fail("create signaling session", error, error.message ?: "Could not start sharing")
             }
+        } catch (error: RuntimeException) {
+            fail("queue signaling session creation", error, "Could not start sharing")
+        } catch (error: LinkageError) {
+            fail("queue signaling session creation", error, "Could not start sharing")
         }
     }
 
@@ -277,16 +286,29 @@ internal class LiveStream(
     fun close(message: String? = null) {
         if (!closed.compareAndSet(false, true)) return
         enabled = false
-        rtcWorker.execute {
-            peer?.close(); peer?.dispose(); peer = null
-            track?.dispose(); track = null
-            source?.capturerObserver?.onCapturerStopped(); source?.dispose(); source = null
-            factory?.dispose(); factory = null
-            egl?.release(); egl = null
+        // Local frame production stops and the UI ends immediately; the view reference is not proof
+        // of cleanup. Keep the process-scoped gate until both serialized workers
+        // have reached their terminal outcome (including terminal failure).
+        lifetime.close(
+            rtcWorker, network,
+            disposeRtc = {
+                peer?.close(); peer?.dispose(); peer = null
+                track?.dispose(); track = null
+                source?.capturerObserver?.onCapturerStopped(); source?.dispose(); source = null
+                factory?.dispose(); factory = null
+                egl?.release(); egl = null
+            },
+            revokeSession = { deleteSession() },
+            onFailure = { leg, error ->
+                Log.w(TAG, "Live-share $leg cleanup did not finish successfully", error)
+            }
+        )
+        try { rtcWorker.shutdown() } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not shut down RTC worker", error)
         }
-        rtcWorker.shutdown()
-        network.execute { deleteSession() }
-        network.shutdown()
+        try { network.shutdown() } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not shut down signaling worker", error)
+        }
         main.post { onEnded(message) }
     }
 
