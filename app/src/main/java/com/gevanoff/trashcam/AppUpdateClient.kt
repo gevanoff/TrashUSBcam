@@ -31,10 +31,10 @@ internal fun verifiedSaveIntent(versionCode: Long): Intent = Intent(Intent.ACTIO
     .putExtra(Intent.EXTRA_TITLE, "Cobra-Cam-${versionCode}.apk")
 
 @Suppress("DEPRECATION")
-internal fun PackageInfo.updateIdentity(sdk: Int): AppBuild {
-    val signer = if (sdk >= 28) signingInfo?.apkContentsSigners?.singleOrNull() else signatures?.singleOrNull()
+internal fun PackageInfo.updateIdentity(): AppBuild {
+    val signer = if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners?.singleOrNull() else signatures?.singleOrNull()
     if (signer == null) throw UpdateProblem("Android could not verify this app's signing identity.")
-    val code = if (sdk >= 28) longVersionCode else versionCode.toLong()
+    val code = if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
     return AppBuild(packageName, code, requireNotNull(versionName),
         MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()).updateHex())
 }
@@ -44,7 +44,7 @@ internal fun PackageInfo.updateIdentity(sdk: Int): AppBuild {
 internal class AppUpdateClient(private val context: Context) {
     private val packages = context.packageManager
     private val flags = updateSigningFlags(Build.VERSION.SDK_INT)
-    val local = packages.getPackageInfo(context.packageName, flags).updateIdentity(Build.VERSION.SDK_INT)
+    val local = packages.getPackageInfo(context.packageName, flags).updateIdentity()
 
     fun check(endpoint: URI): AppRelease? = request(endpoint, "application/json") { connection ->
         if (connection.responseCode == 204) return@request null
@@ -78,7 +78,7 @@ internal class AppUpdateClient(private val context: Context) {
             val hash = temp.outputStream().use {
                 copyUpdateBytes(input, it, release?.bytes ?: MAX_UPDATE_BYTES, release?.sha256) { checkDeadline(start) }
             }
-            val build = packages.getPackageArchiveInfo(temp.path, flags)?.updateIdentity(Build.VERSION.SDK_INT)
+            val build = packages.getPackageArchiveInfo(temp.path, flags)?.updateIdentity()
                 ?: throw UpdateProblem("Choose a valid signed Cobra Cam APK.")
             if (!local.accepts(build)) throw UpdateProblem("Choose a newer Cobra Cam APK signed by the same publisher.")
             if (release != null && release.build != build) throw UpdateProblem("The package differs from the update notice.")
@@ -106,7 +106,7 @@ internal class AppUpdateClient(private val context: Context) {
         file.inputStream().use { input ->
             verifyUpdateBytes(input, bytes, digest) { checkDeadline(start) }
         }
-        val build = packages.getPackageArchiveInfo(file.path, flags)?.updateIdentity(Build.VERSION.SDK_INT)
+        val build = packages.getPackageArchiveInfo(file.path, flags)?.updateIdentity()
             ?: throw UpdateProblem("The cached package is not a valid signed Cobra Cam APK.")
         if (!local.accepts(build)) throw UpdateProblem("The cached package is no longer a newer matching update.")
         return VerifiedUpdate(build, file)

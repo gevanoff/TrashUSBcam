@@ -80,7 +80,10 @@ class AppUpdatePolicyTest {
         for (bad in listOf(null, "../$digest.apk", "/$digest.apk", "$digest.APK", "incoming-$digest.apk", "$digest.apk/../a.apk"))
             assertNull(cachedUpdateDigest(bad))
     }
-    @Test fun android13RequestsCombinedArchiveFlagsAndRefusesMissingModernSigner() {
+    @Test
+    @org.robolectric.annotation.Config(sdk = [33])
+    fun android13RequestsCombinedArchiveFlagsAndRefusesMissingModernSigner() {
+        assertEquals(33, android.os.Build.VERSION.SDK_INT)
         val legacy = android.content.pm.PackageManager.GET_SIGNATURES
         val modern = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
         assertEquals(legacy, updateSigningFlags(21))
@@ -94,10 +97,24 @@ class AppUpdatePolicyTest {
             signatures = arrayOf(android.content.pm.Signature(byteArrayOf(1, 2, 3)))
         }
         // A legacy signature is not a substitute for absent modern SigningInfo.
-        reject { info.updateIdentity(33) }
-        assertEquals(8L, info.updateIdentity(23).versionCode)
+        reject { info.updateIdentity() }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [23])
+    fun androidSixUsesLegacySignerAndVersionCode() {
+        assertEquals(23, android.os.Build.VERSION.SDK_INT)
+        val info = android.content.pm.PackageInfo().apply {
+            packageName = local.packageName
+            versionName = "1.1"
+            versionCode = 8
+            signatures = arrayOf(android.content.pm.Signature(byteArrayOf(1, 2, 3)))
+        }
+        assertEquals(8L, info.updateIdentity().versionCode)
         assertEquals(MessageDigest.getInstance("SHA-256").digest(byteArrayOf(1, 2, 3)).updateHex(),
-            info.updateIdentity(23).certificateSha256)
+            info.updateIdentity().certificateSha256)
+        info.signatures = arrayOf()
+        reject { info.updateIdentity() }
     }
 
     @Test fun legacyFileSaveRouteDoesNotUsePrivateInstaller() {
