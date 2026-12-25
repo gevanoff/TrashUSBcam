@@ -59,6 +59,25 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
+    <Button
+        android:id="@+id/update_button"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:layout_gravity="top|start"
+        android:layout_marginTop="16dp"
+        android:layout_marginStart="16dp"
+        android:background="@drawable/camera_picker_background"
+        android:minWidth="96dp"
+        android:maxWidth="112dp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:textSize="14sp"
+        android:text="@string/app_updates"
+        android:textAllCaps="false"
+        android:textColor="@android:color/white" />
+
     <LinearLayout
         android:id="@+id/recording_indicator"
         android:layout_width="wrap_content"

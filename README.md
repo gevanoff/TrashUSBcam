@@ -138,3 +138,37 @@ validation, including simultaneous cellular internet and camera preview.
 ### Experimental live sharing
 
 The preview's share symbol creates a one-viewer, video-only browser link that can be sent through Android's share menu. Rotation and reflection are included. Sharing pauses outside TrashUSBcam and stops when the camera screen is destroyed. This requires your own HTTPS signaling service and a TURN relay for dependable internet access. See [setup, limitations, and testing](streaming/README.md).
+
+
+## In-app updates
+
+Tap **Updates** at the upper-left of the camera screen. Finish recording or
+capturing and stop live sharing first. The app shows the installed version and
+lets you **Choose signed APK from Files** even before an online feed exists.
+The app never installs in the background: Android owns the final confirmation
+and may ask for permission to install packages. Do not uninstall to change signing keys.
+
+For online checks, choose **Configure update feed** and enter a trusted HTTPS
+manifest URL. A blank URL means file-based updates only. No feed is assumed or
+published. The manifest uses the same format as CodexFuel's in-app update feed:
+
+```json
+{
+  "package_name": "com.gevanoff.trashcam",
+  "version_code": 2,
+  "version_name": "1.1",
+  "certificate_sha256": "<64 lowercase hex characters>",
+  "apk_bytes": 20000000,
+  "apk_sha256": "<64 lowercase hex characters>",
+  "apk_url": "/cobra-cam/2.apk",
+  "release_notes": "Example only"
+}
+```
+
+The example is not a live feed or available release. Use an APK with the same
+package, same signer and a greater version code. Online downloads are bounded
+and checked against exact byte count, SHA-256 and package metadata; redirects
+and other origins are refused. Local files must meet the same signer/package/
+version rule. Failed checks never remove the installed app. The app does not
+change camera, streaming, recording or gallery settings when configuring updates.
+Check camera pause/resume after Android's file picker or installer on a device.

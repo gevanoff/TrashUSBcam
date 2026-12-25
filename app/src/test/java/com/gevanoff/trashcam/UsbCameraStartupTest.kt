@@ -65,6 +65,26 @@ class UsbCameraStartupTest {
         serviceController.destroy()
     }
 
+    @Test fun `updates entry blocks external work during capture`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            val fragment = activity.supportFragmentManager.findFragmentByTag(UsbCameraFragment.TAG) as UsbCameraFragment
+            val button = activity.findViewById<android.widget.Button>(R.id.update_button)
+            assertEquals(View.VISIBLE, button.visibility)
+            assertTrue(fragment.canStartAppUpdate())
+            ReflectionHelpers.setField(fragment, "isPhotoCapturing", true)
+            assertFalse(fragment.canStartAppUpdate())
+            assertTrue(button.performClick())
+            assertTrue(ShadowToast.showedToast("Finish recording or capturing and stop live sharing before updating."))
+            ReflectionHelpers.setField(fragment, "isPhotoCapturing", false)
+            assertTrue(fragment.canStartAppUpdate())
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun `startup keeps gallery available without reading saved wifi until retry`() {
         val activityController = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = activityController.get()

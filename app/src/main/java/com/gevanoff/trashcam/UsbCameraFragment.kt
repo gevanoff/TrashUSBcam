@@ -219,6 +219,7 @@ class UsbCameraFragment : CameraFragment() {
     override fun initData() {
         super.initData()
         setupGallery()
+        binding?.updateButton?.let { (activity as? MainActivity)?.bindUpdateButton(it) }
         binding?.let { views ->
             liveShare = LiveShareControls(requireContext(), views, ::liveSnapshot) {
                 previewQuarterTurns to isPreviewFlipped
@@ -1275,6 +1276,7 @@ class UsbCameraFragment : CameraFragment() {
 
     private fun setRecordingState(recording: Boolean) {
         isRecording = recording
+        binding?.updateButton?.visibility = if (recording) View.GONE else View.VISIBLE
         binding?.recordingIndicator?.visibility = if (recording) View.VISIBLE else View.GONE
         binding?.captureVideoButton?.apply {
             setImageResource(if (recording) R.drawable.ic_stop_24 else R.drawable.ic_videocam_24)
@@ -1358,7 +1360,12 @@ class UsbCameraFragment : CameraFragment() {
         super.onPause()
     }
 
+    internal fun canStartAppUpdate(): Boolean =
+        binding != null && !isRecording && !pendingVideoStart && !isPhotoCapturing &&
+            soulearRecorder == null && liveShare?.isActive != true
+
     override fun onDestroyView() {
+        binding?.updateButton?.let { (activity as? MainActivity)?.unbindUpdateButton(it) }
         liveShare?.destroy()
         liveShare = null
         soulearDiscoveryClient?.close()

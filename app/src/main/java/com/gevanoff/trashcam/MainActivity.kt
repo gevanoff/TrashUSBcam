@@ -1,6 +1,8 @@
 package com.gevanoff.trashcam
 
 import android.Manifest
+import android.content.Intent
+import android.widget.Button
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -15,9 +17,14 @@ import com.gevanoff.trashcam.databinding.ActivityMainBinding
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var updates: AppUpdateController
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        updates = AppUpdateController(this, savedInstanceState) {
+            (supportFragmentManager.findFragmentByTag(UsbCameraFragment.TAG) as? UsbCameraFragment)
+                ?.canStartAppUpdate() == true
+        }
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -61,6 +68,25 @@ class MainActivity : AppCompatActivity() {
                 .replace(R.id.fragment_container, UsbCameraFragment(), UsbCameraFragment.TAG)
                 .commitAllowingStateLoss()
         }
+    }
+
+    internal fun bindUpdateButton(button: Button) = updates.bindButton(button)
+    internal fun unbindUpdateButton(button: Button) = updates.unbindButton(button)
+
+    @Deprecated("Android activity-result compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        updates.handleResult(requestCode, resultCode, data)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        updates.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        updates.close()
+        super.onDestroy()
     }
 
     companion object {

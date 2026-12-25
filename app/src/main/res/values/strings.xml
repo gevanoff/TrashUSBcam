@@ -74,4 +74,5 @@
     <string name="wifi_connection_connecting">Connecting; Wi-Fi stays connected while you switch apps.</string>
     <string name="wifi_connection_disconnect">Disconnect</string>
     <string name="wifi_connection_service_failed">Could not keep camera Wi-Fi active. Check app permissions and retry.</string>
+    <string name="app_updates">Updates</string>
 </resources>
