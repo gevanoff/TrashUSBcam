@@ -78,9 +78,23 @@ class UsbCameraStartupTest {
             ReflectionHelpers.setField(fragment, "isPhotoCapturing", true)
             assertFalse(fragment.canStartAppUpdate())
             assertTrue(button.performClick())
-            assertTrue(ShadowToast.showedToast("Finish recording or capturing and stop live sharing before updating."))
+            assertTrue(ShadowToast.showedToast("Wait for capture, media saving/deletion, and live sharing to finish before updating."))
             ReflectionHelpers.setField(fragment, "isPhotoCapturing", false)
             assertTrue(fragment.canStartAppUpdate())
+            // User has tapped Stop; UI recording state is now false, but the
+            // recorder's callback has queued an unfinished MediaStore copy.
+            val lease = MediaUpdateGate.begin()
+            var queued: Runnable? = null
+            try {
+                lease.submit(java.util.concurrent.Executor { queued = it }) {
+                    assertFalse(fragment.canStartAppUpdate())
+                }
+                assertFalse(fragment.canStartAppUpdate())
+                assertTrue(button.performClick())
+                assertTrue(ShadowToast.showedToast("Wait for capture, media saving/deletion, and live sharing to finish before updating."))
+                queued!!.run()
+                assertTrue(fragment.canStartAppUpdate())
+            } finally { lease.finish() }
         } finally {
             controller.pause().stop().destroy()
         }

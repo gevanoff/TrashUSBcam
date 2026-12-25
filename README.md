@@ -142,11 +142,15 @@ The preview's share symbol creates a one-viewer, video-only browser link that ca
 
 ## In-app updates
 
-Tap **Updates** at the top of the gallery rail on the camera screen. Finish recording or
-capturing and stop live sharing first. The app shows the installed version and
-lets you **Choose signed APK from Files** even before an online feed exists.
+Tap **Updates** at the top of the gallery rail on the camera screen. Finish
+recording or capturing, wait for media publication/finalization or deletion,
+and stop live sharing first. The app shows the installed version and lets you **Choose signed APK from Files** even before an online feed exists.
 The app never installs in the background: Android owns the final confirmation
-and may ask for permission to install packages. Do not uninstall to change signing keys.
+and may ask for permission to install packages. Android 5–6 (API 21–23) uses
+**Save APK to Files** instead of the private content-URI installer. Wait for the
+verified-save confirmation, then open the saved APK yourself in Files and confirm
+Update. A failed or cancelled copy may be incomplete; do not install it. Do not
+uninstall to change signing keys.
 
 For online checks, choose **Configure update feed** and enter a trusted HTTPS
 manifest URL. A blank URL means file-based updates only. No feed is assumed or

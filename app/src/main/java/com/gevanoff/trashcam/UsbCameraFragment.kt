@@ -766,22 +766,29 @@ class UsbCameraFragment : CameraFragment() {
         val file = createCaptureFile(CaptureKind.Photo)
         val publishContext = requireContext().applicationContext
         setPhotoCaptureState(true)
-        mediaPublisher.execute {
-            try {
-                FileOutputStream(file).use { output ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) {
-                        throw IOException("Could not encode photo")
+        val publication = MediaUpdateGate.begin()
+        try {
+            publication.submit(mediaPublisher) {
+                try {
+                    FileOutputStream(file).use { output ->
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) {
+                            throw IOException("Could not encode photo")
+                        }
                     }
+                    publishMediaOnWorker(CaptureKind.Photo, file, publishContext)
+                } catch (error: Exception) {
+                    runOnUi {
+                        setPhotoCaptureState(false)
+                        showToast(getString(R.string.capture_failed, error.localizedMessage ?: getString(R.string.error_unknown)))
+                    }
+                } finally {
+                    bitmap.recycle()
                 }
-                publishMediaOnWorker(CaptureKind.Photo, file, publishContext)
-            } catch (error: Exception) {
-                runOnUi {
-                    setPhotoCaptureState(false)
-                    showToast(getString(R.string.capture_failed, error.localizedMessage ?: getString(R.string.error_unknown)))
-                }
-            } finally {
-                bitmap.recycle()
             }
+        } catch (error: RuntimeException) {
+            bitmap.recycle()
+            setPhotoCaptureState(false)
+            showToast(getString(R.string.capture_failed, error.localizedMessage ?: getString(R.string.error_unknown)))
         }
     }
 
@@ -804,13 +811,30 @@ class UsbCameraFragment : CameraFragment() {
         }
         if (!hasAudioPermission()) {
             pendingVideoStart = true
-            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            try {
+                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            } catch (error: RuntimeException) {
+                pendingVideoStart = false
+                showToast(getString(R.string.audio_permission_required))
+            }
             return
         }
 
         val file = createCaptureFile(CaptureKind.Video)
+        val publishContext = requireContext().applicationContext
+        val publication = MediaUpdateGate.begin()
+        val terminal = AtomicBoolean(false)
         setRecordingState(true)
-        captureVideoStart(createCaptureCallback(CaptureKind.Video, file), file.absolutePath, VIDEO_DURATION_UNLIMITED)
+        try {
+            captureVideoStart(createCaptureCallback(CaptureKind.Video, file, publishContext, publication, terminal),
+                file.absolutePath, VIDEO_DURATION_UNLIMITED)
+        } catch (error: RuntimeException) {
+            if (terminal.compareAndSet(false, true)) {
+                publication.finish()
+                setRecordingState(false)
+                showToast(getString(R.string.capture_failed, error.localizedMessage ?: getString(R.string.error_unknown)))
+            }
+        }
     }
 
     private fun startSoulearVideoRecording() {
@@ -825,40 +849,53 @@ class UsbCameraFragment : CameraFragment() {
         val baseFile = createCaptureFile(CaptureKind.Video)
         val outputFile = File("${baseFile.absolutePath}.${CaptureKind.Video.extension}")
         lateinit var recorder: SoulearMp4Recorder
-        recorder = SoulearMp4Recorder(
-            outputFile = outputFile,
-            width = source.width,
-            height = source.height,
-            listener = object : SoulearMp4Recorder.Listener {
-                override fun onRecordingStarted(encoderName: String) {
-                    android.util.Log.i(TAG, "Soulear MP4 recording started with $encoderName")
-                }
+        val publication = MediaUpdateGate.begin()
+        try {
+            recorder = SoulearMp4Recorder(
+                outputFile = outputFile,
+                width = source.width,
+                height = source.height,
+                listener = object : SoulearMp4Recorder.Listener {
+                    override fun onRecordingStarted(encoderName: String) {
+                        android.util.Log.i(TAG, "Soulear MP4 recording started with $encoderName")
+                    }
 
-                override fun onRecordingComplete(file: File, frameCount: Int) {
-                    android.util.Log.i(
-                        TAG,
-                        "Soulear MP4 recording complete: frames=$frameCount bytes=${file.length()}"
-                    )
-                    if (soulearRecorder === recorder) soulearRecorder = null
-                    // This callback can outlive the Fragment during encoder drain. Publish on
-                    // the recorder worker with an application Context so teardown cannot reject
-                    // the work or detach the Context before the temporary MP4 is copied.
-                    publishMediaOnWorker(CaptureKind.Video, file, publishContext)
-                    runOnUi { refreshCaptureControls() }
-                }
+                    override fun onRecordingComplete(file: File, frameCount: Int) {
+                        android.util.Log.i(
+                            TAG,
+                            "Soulear MP4 recording complete: frames=$frameCount bytes=${file.length()}"
+                        )
+                        if (soulearRecorder === recorder) soulearRecorder = null
+                        // This callback can outlive the Fragment during encoder drain. Publish on
+                        // the recorder worker with an application Context so teardown cannot reject
+                        // the work or detach the Context before the temporary MP4 is copied.
+                        try {
+                            publishMediaOnWorker(CaptureKind.Video, file, publishContext)
+                        } finally {
+                            publication.finish()
+                        }
+                        runOnUi { refreshCaptureControls() }
+                    }
 
-                override fun onRecordingError(reason: String) {
-                    if (soulearRecorder === recorder) soulearRecorder = null
-                    runOnUi {
-                        setRecordingState(false)
-                        showToast(getString(R.string.capture_failed, reason))
+                    override fun onRecordingError(reason: String) {
+                        if (soulearRecorder === recorder) soulearRecorder = null
+                        publication.finish()
+                        runOnUi {
+                            setRecordingState(false)
+                            showToast(getString(R.string.capture_failed, reason))
+                        }
                     }
                 }
-            }
-        )
-        soulearRecorder = recorder
-        setRecordingState(true)
-        recorder.start()
+            )
+            soulearRecorder = recorder
+            setRecordingState(true)
+            recorder.start()
+        } catch (error: RuntimeException) {
+            publication.finish()
+            soulearRecorder = null
+            setRecordingState(false)
+            showToast(getString(R.string.capture_failed, error.localizedMessage ?: getString(R.string.error_unknown)))
+        }
     }
 
     private fun stopVideoRecording() {
@@ -871,37 +908,66 @@ class UsbCameraFragment : CameraFragment() {
             refreshCaptureControls()
             return
         }
-        captureVideoStop()
-        setRecordingState(false)
+        try {
+            captureVideoStop()
+            setRecordingState(false)
+        } catch (error: RuntimeException) {
+            // No terminal callback yet: do not pretend recording/publication is finished.
+            showToast(getString(R.string.capture_failed, error.localizedMessage ?: getString(R.string.error_unknown)))
+        }
     }
 
-    private fun createCaptureCallback(kind: CaptureKind, requestedFile: File): ICaptureCallBack {
+    private fun createCaptureCallback(
+        kind: CaptureKind, requestedFile: File, publishContext: Context,
+        publication: MediaUpdateGate.Lease, terminal: AtomicBoolean
+    ): ICaptureCallBack {
+        fun fail(error: String?) {
+            publication.finish()
+            runOnUi {
+                if (kind == CaptureKind.Video) setRecordingState(false)
+                showToast(getString(R.string.capture_failed, error ?: getString(R.string.error_unknown)))
+            }
+        }
+        fun publish(source: File) {
+            try {
+                publication.submit(mediaPublisher) {
+                    publishMediaOnWorker(kind, source, publishContext)
+                }
+            } catch (error: RuntimeException) {
+                android.util.Log.e(TAG, "Could not queue capture publication; source file retained", error)
+                fail(error.localizedMessage)
+            }
+        }
         return object : ICaptureCallBack {
             override fun onBegin() {
-                if (kind == CaptureKind.Video) {
-                    runOnUi { setRecordingState(true) }
+                if (kind == CaptureKind.Video && !terminal.get()) {
+                    runOnUi { if (!terminal.get()) setRecordingState(true) }
                 }
             }
 
             override fun onError(error: String?) {
-                if (kind == CaptureKind.Video && isRecoverableMediaStoreMutation(error)) {
-                    val source = resolveCaptureSource(kind, requestedFile, null)
-                    if (source.exists()) {
-                        publishMedia(kind, source)
-                        return
+                if (!terminal.compareAndSet(false, true)) return
+                try {
+                    if (kind == CaptureKind.Video && isRecoverableMediaStoreMutation(error)) {
+                        val source = resolveCaptureSource(kind, requestedFile, null)
+                        if (source.exists()) {
+                            publish(source)
+                            return
+                        }
                     }
-                }
-                runOnUi {
-                    if (kind == CaptureKind.Video) {
-                        setRecordingState(false)
-                    }
-                    showToast(getString(R.string.capture_failed, error ?: getString(R.string.error_unknown)))
+                    fail(error)
+                } catch (failure: RuntimeException) {
+                    fail(failure.localizedMessage)
                 }
             }
 
             override fun onComplete(path: String?) {
-                val source = resolveCaptureSource(kind, requestedFile, path)
-                publishMedia(kind, source)
+                if (!terminal.compareAndSet(false, true)) return
+                try {
+                    publish(resolveCaptureSource(kind, requestedFile, path))
+                } catch (failure: RuntimeException) {
+                    fail(failure.localizedMessage)
+                }
             }
         }
     }
@@ -916,13 +982,6 @@ class UsbCameraFragment : CameraFragment() {
             "${kind.prefix}_$timestamp.${kind.extension}"
         }
         return File(dir, fileName)
-    }
-
-    private fun publishMedia(kind: CaptureKind, source: File) {
-        val publishContext = requireContext().applicationContext
-        mediaPublisher.execute {
-            publishMediaOnWorker(kind, source, publishContext)
-        }
     }
 
     private fun publishMediaOnWorker(kind: CaptureKind, source: File, publishContext: Context) {
@@ -1171,21 +1230,42 @@ class UsbCameraFragment : CameraFragment() {
         binding?.deleteMediaButton?.isEnabled = false
         binding?.videoPreview?.stopPlayback()
 
-        mediaPublisher.execute {
-            try {
-                val deletedRows = resolver.delete(item.uri, null, null)
-                if (deletedRows <= 0) {
-                    throw IOException("Capture was not removed")
-                }
-                runOnUi { onMediaDeleted(item) }
-            } catch (securityError: SecurityException) {
-                runOnUi { requestSystemDelete(item, securityError) }
-            } catch (error: Exception) {
-                runOnUi {
-                    binding?.deleteMediaButton?.isEnabled = true
-                    showToast(getString(R.string.delete_failed))
+        val deletion = MediaUpdateGate.begin()
+        try {
+            deletion.submit(mediaPublisher) {
+                try {
+                    val deletedRows = resolver.delete(item.uri, null, null)
+                    if (deletedRows <= 0) {
+                        throw IOException("Capture was not removed")
+                    }
+                    runOnUi { onMediaDeleted(item) }
+                } catch (securityError: SecurityException) {
+                    // Keep the gate closed while the system-delete request is handed to the UI.
+                    val handoff = MediaUpdateGate.begin()
+                    val host = activity
+                    if (host == null) handoff.finish()
+                    else try {
+                        host.runOnUiThread {
+                            try {
+                                if (isAdded) requestSystemDelete(item, securityError)
+                            } finally {
+                                handoff.finish()
+                            }
+                        }
+                    } catch (error: RuntimeException) {
+                        handoff.finish()
+                        android.util.Log.e(TAG, "Could not hand off system deletion", error)
+                    }
+                } catch (error: Exception) {
+                    runOnUi {
+                        binding?.deleteMediaButton?.isEnabled = true
+                        showToast(getString(R.string.delete_failed))
+                    }
                 }
             }
+        } catch (error: RuntimeException) {
+            binding?.deleteMediaButton?.isEnabled = true
+            showToast(getString(R.string.delete_failed))
         }
     }
 
@@ -1361,6 +1441,7 @@ class UsbCameraFragment : CameraFragment() {
 
     internal fun canStartAppUpdate(): Boolean =
         binding != null && !isRecording && !pendingVideoStart && !isPhotoCapturing &&
+            !MediaUpdateGate.busy && pendingDeleteItem == null &&
             soulearRecorder == null && liveShare?.isActive != true
 
     override fun onDestroyView() {

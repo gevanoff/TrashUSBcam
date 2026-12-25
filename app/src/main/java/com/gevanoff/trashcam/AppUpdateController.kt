@@ -32,7 +32,7 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
     fun unbindButton(value: Button) { if (button === value) { value.setOnClickListener(null); button = null } }
     private fun cameraReady(): Boolean {
         if (canLeaveCamera()) return true
-        message("Finish recording or capturing and stop live sharing before updating.")
+        message("Wait for capture, media saving/deletion, and live sharing to finish before updating.")
         return false
     }
 
@@ -44,7 +44,7 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
         if (worker != null) { message("An update operation is finishing. Try again shortly."); return }
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         available?.let { release -> actions += "Download version ${release.build.versionName}" to { download(client, release) } }
-        pendingName?.let { actions += "Verify and install cached update" to { resumePending(client) } }
+        pendingName?.let { actions += "Verify cached update" to { resumePending(client) } }
         actions += "Check online" to { check(client) }
         actions += "Choose signed APK from Files" to { choose() }
         actions += "Configure update feed" to { configure(client) }
@@ -128,6 +128,10 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
     }
 
     private fun confirmInstall(client: AppUpdateClient, update: VerifiedUpdate) {
+        if (requiresManualUpdateInstall(Build.VERSION.SDK_INT)) {
+            offerManualSave(update)
+            return
+        }
         AlertDialog.Builder(activity).setTitle("Update verified")
             .setMessage("Version ${update.build.versionName} matches the installed app and publisher. Android will ask to confirm the update.")
             .setPositiveButton("Install update") { _, _ ->
@@ -139,12 +143,25 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
                         activity.startActivityForResult(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:${activity.packageName}")), GRANT_INSTALL)
                     }
-                } catch (_: Exception) { message("Android could not open the installer. No update was installed.") }
+                } catch (_: Exception) { offerManualSave(update) }
+            }.setNegativeButton("Later", null).show()
+    }
+
+    private fun offerManualSave(update: VerifiedUpdate) {
+        AlertDialog.Builder(activity).setTitle("Save verified update")
+            .setMessage("This Android installer cannot reliably open the private APK. Save the verified version ${update.build.versionName} to Files, then open it yourself and confirm Update in Android. Only install after the app reports a successful save; a cancelled or failed copy may be incomplete.")
+            .setPositiveButton("Save APK to Files") { _, _ ->
+                if (!cameraReady()) return@setPositiveButton
+                try {
+                    val intent = verifiedSaveIntent(update.build.versionCode)
+                    pendingName = update.file.name
+                    activity.startActivityForResult(intent, SAVE_APK)
+                } catch (_: Exception) { message("Files could not open. No update installed.") }
             }.setNegativeButton("Later", null).show()
     }
 
     fun handleResult(request: Int, result: Int, data: Intent?) {
-        if (closed || request !in listOf(CHOOSE_APK, GRANT_INSTALL) || !cameraReady()) return
+        if (closed || request !in listOf(CHOOSE_APK, GRANT_INSTALL, SAVE_APK) || !cameraReady()) return
         val client = try { AppUpdateClient(activity.applicationContext) } catch (_: Exception) {
             message("Android could not verify the installed app."); return
         }
@@ -153,6 +170,12 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
             background("Verifying package and publisher…", { client.verifyFile(uri) }) {
                 pendingName = it.file.name
                 confirmInstall(client, it)
+            }
+        } else if (request == SAVE_APK && result == Activity.RESULT_OK) {
+            val uri = data?.data ?: return
+            val name = pendingName ?: return
+            background("Verifying and saving APK…", { client.saveVerified(name, uri) }) {
+                message("Verified APK saved. Open it in Files and confirm Update in Android.")
             }
         } else if (request == GRANT_INSTALL) {
             if (Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()) resumePending(client)
@@ -177,7 +200,7 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
     }
 
     private fun <T> background(label: String, run: () -> T, success: (T) -> Unit) {
-        if (closed || worker != null) return
+        if (closed || worker != null || !cameraReady()) return
         val id = ++generation
         val progress = AlertDialog.Builder(activity).setTitle(label).setMessage("Please wait…")
             .setNegativeButton("Cancel", null).create()
@@ -213,5 +236,5 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
         progressDialog?.dismiss()
         progressDialog = null
     }
-    private companion object { const val CHOOSE_APK = 4401; const val GRANT_INSTALL = 4402; const val PENDING_KEY = "trashcam.pending_update" }
+    private companion object { const val CHOOSE_APK = 4401; const val GRANT_INSTALL = 4402; const val SAVE_APK = 4403; const val PENDING_KEY = "trashcam.pending_update" }
 }

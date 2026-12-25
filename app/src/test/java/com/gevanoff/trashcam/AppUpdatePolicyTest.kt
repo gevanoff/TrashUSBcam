@@ -80,6 +80,37 @@ class AppUpdatePolicyTest {
         for (bad in listOf(null, "../$digest.apk", "/$digest.apk", "$digest.APK", "incoming-$digest.apk", "$digest.apk/../a.apk"))
             assertNull(cachedUpdateDigest(bad))
     }
+    @Test fun android13RequestsCombinedArchiveFlagsAndRefusesMissingModernSigner() {
+        val legacy = android.content.pm.PackageManager.GET_SIGNATURES
+        val modern = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        assertEquals(legacy, updateSigningFlags(21))
+        assertEquals(legacy, updateSigningFlags(27))
+        assertEquals(legacy or modern, updateSigningFlags(28))
+        assertEquals(legacy or modern, updateSigningFlags(33))
+        val info = android.content.pm.PackageInfo().apply {
+            packageName = local.packageName
+            versionName = "1.1"
+            versionCode = 8
+            signatures = arrayOf(android.content.pm.Signature(byteArrayOf(1, 2, 3)))
+        }
+        // A legacy signature is not a substitute for absent modern SigningInfo.
+        reject { info.updateIdentity(33) }
+        assertEquals(8L, info.updateIdentity(23).versionCode)
+        assertEquals(MessageDigest.getInstance("SHA-256").digest(byteArrayOf(1, 2, 3)).updateHex(),
+            info.updateIdentity(23).certificateSha256)
+    }
+
+    @Test fun legacyFileSaveRouteDoesNotUsePrivateInstaller() {
+        for (sdk in 21..23) assertTrue(requiresManualUpdateInstall(sdk))
+        for (sdk in listOf(24, 26, 33, 35)) assertFalse(requiresManualUpdateInstall(sdk))
+        val save = verifiedSaveIntent(8)
+        assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT, save.action)
+        assertTrue(save.hasCategory(android.content.Intent.CATEGORY_OPENABLE))
+        assertEquals("application/vnd.android.package-archive", save.type)
+        assertEquals("Cobra-Cam-8.apk", save.getStringExtra(android.content.Intent.EXTRA_TITLE))
+        assertNull(save.data)
+    }
+
     @Test fun schemaAndNotesMustBeBounded() {
         reject { parseAppRelease("{}", local, endpoint) }
         reject { parseAppRelease(manifest().put("release_notes", "x".repeat(2001)).toString(), local, endpoint) }

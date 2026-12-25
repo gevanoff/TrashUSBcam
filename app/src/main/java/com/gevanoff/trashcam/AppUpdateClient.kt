@@ -15,12 +15,35 @@ import javax.net.ssl.HttpsURLConnection
 
 internal data class VerifiedUpdate(val build: AppBuild, val file: File)
 
-/** Separately configured update feed. No account usage data, OAuth or bridge token is sent. */
+// Android 13 issue 243324820: some releases omit SigningInfo unless both
+// flags are requested. Still require the modern single signer on API >= 28.
+@Suppress("DEPRECATION")
+internal fun updateSigningFlags(sdk: Int): Int = if (sdk >= 28)
+    PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+else PackageManager.GET_SIGNATURES
+
+internal fun requiresManualUpdateInstall(sdk: Int): Boolean = sdk < 24
+
+internal fun verifiedSaveIntent(versionCode: Long): Intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+    .addCategory(Intent.CATEGORY_OPENABLE)
+    .setType("application/vnd.android.package-archive")
+    .putExtra(Intent.EXTRA_TITLE, "Cobra-Cam-${versionCode}.apk")
+
+@Suppress("DEPRECATION")
+internal fun PackageInfo.updateIdentity(sdk: Int): AppBuild {
+    val signer = if (sdk >= 28) signingInfo?.apkContentsSigners?.singleOrNull() else signatures?.singleOrNull()
+    if (signer == null) throw UpdateProblem("Android could not verify this app's signing identity.")
+    val code = if (sdk >= 28) longVersionCode else versionCode.toLong()
+    return AppBuild(packageName, code, requireNotNull(versionName),
+        MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()).updateHex())
+}
+
+/** Separately configured update feed. No camera data or live-share credentials are sent. */
 @Suppress("DEPRECATION")
 internal class AppUpdateClient(private val context: Context) {
     private val packages = context.packageManager
-    private val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-    val local = packages.getPackageInfo(context.packageName, flags).identity()
+    private val flags = updateSigningFlags(Build.VERSION.SDK_INT)
+    val local = packages.getPackageInfo(context.packageName, flags).updateIdentity(Build.VERSION.SDK_INT)
 
     fun check(endpoint: URI): AppRelease? = request(endpoint, "application/json") { connection ->
         if (connection.responseCode == 204) return@request null
@@ -54,7 +77,7 @@ internal class AppUpdateClient(private val context: Context) {
             val hash = temp.outputStream().use {
                 copyUpdateBytes(input, it, release?.bytes ?: MAX_UPDATE_BYTES, release?.sha256) { checkDeadline(start) }
             }
-            val build = packages.getPackageArchiveInfo(temp.path, flags)?.identity()
+            val build = packages.getPackageArchiveInfo(temp.path, flags)?.updateIdentity(Build.VERSION.SDK_INT)
                 ?: throw UpdateProblem("Choose a valid signed Cobra Cam APK.")
             if (!local.accepts(build)) throw UpdateProblem("Choose a newer Cobra Cam APK signed by the same publisher.")
             if (release != null && release.build != build) throw UpdateProblem("The package differs from the update notice.")
@@ -85,25 +108,41 @@ internal class AppUpdateClient(private val context: Context) {
                 override fun write(b: ByteArray, off: Int, len: Int) = Unit
             }, bytes, digest) { checkDeadline(start) }
         }
-        val build = packages.getPackageArchiveInfo(file.path, flags)?.identity()
+        val build = packages.getPackageArchiveInfo(file.path, flags)?.updateIdentity(Build.VERSION.SDK_INT)
             ?: throw UpdateProblem("The cached package is not a valid signed Cobra Cam APK.")
         if (!local.accepts(build)) throw UpdateProblem("The cached package is no longer a newer matching update.")
         return VerifiedUpdate(build, file)
     }
 
+    /** On API 21–23, export the already verified package via the user's Files picker.
+     * Verify the cache again before opening the destination, then hash during the copy.
+     * No file:// URI, package session, or automatic installer invocation.
+     */
+    fun saveVerified(name: String, destination: Uri) {
+        if (destination.scheme != "content") throw UpdateProblem("Choose a destination using Files.")
+        val verified = verifyCached(name)
+        val digest = cachedUpdateDigest(name) ?: throw UpdateProblem("The cached update is invalid.")
+        val bytes = verified.file.length()
+        val start = System.nanoTime()
+        try {
+            val output = context.contentResolver.openOutputStream(destination, "w")
+                ?: throw UpdateProblem("Cannot open destination.")
+            output.use { out ->
+                verified.file.inputStream().use { input ->
+                    copyUpdateBytes(input, out, bytes, digest) { checkDeadline(start) }
+                }
+            }
+        } catch (_: Exception) {
+            throw UpdateProblem("Could not finish saving the APK. Do not install the incomplete file; delete it and try again.")
+        }
+    }
+
     fun installer(update: VerifiedUpdate): Intent {
+        require(!requiresManualUpdateInstall(Build.VERSION.SDK_INT))
         require(update.file.isFile && local.accepts(update.build))
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", update.file)
         return Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-
-    private fun PackageInfo.identity(): AppBuild {
-        val signer = if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners?.singleOrNull() else signatures?.singleOrNull()
-        if (signer == null) throw UpdateProblem("Android could not verify this app's signing identity.")
-        val code = if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
-        return AppBuild(packageName, code, requireNotNull(versionName),
-            MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()).updateHex())
     }
 
     private fun checkDeadline(start: Long) {
