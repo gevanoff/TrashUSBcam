@@ -599,7 +599,14 @@ class UsbCameraFragment : CameraFragment() {
     private fun releaseWifiConnection() {
         // A cancelled or forgotten connection must not run after a delayed bind.
         pendingManualWifiConnect = false
-        if (Build.VERSION.SDK_INT >= 29) wifiService?.disconnect()
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                WifiCameraConnectionService.requestDisconnect(requireContext(), wifiService)
+            } catch (_: RuntimeException) {
+                // The cancellation epoch still prevents replay when the binder arrives.
+                showToast("Camera Wi-Fi cancellation is pending. Reopen the app to finish disconnecting.")
+            }
+        }
     }
 
     private fun startSoulearVideo(result: SoulearDiscoveryClient.Detection) {
