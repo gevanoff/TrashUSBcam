@@ -39,44 +39,35 @@
         android:textSize="18sp"
         android:text="@string/camera_disconnected" />
 
-    <Button
-        android:id="@+id/wifi_camera_picker"
-        android:layout_width="wrap_content"
+    <!-- Keep the centered selector in the camera area even for a long SSID.
+         Symmetric rail-width margins preserve its center and reserve gallery space. -->
+    <FrameLayout
+        android:layout_width="match_parent"
         android:layout_height="48dp"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="16dp"
-        android:background="@drawable/camera_picker_background"
-        android:ellipsize="end"
-        android:maxWidth="320dp"
-        android:maxLines="1"
-        android:minHeight="48dp"
-        android:minWidth="48dp"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:text="@string/wifi_camera_picker_title"
-        android:textAllCaps="false"
-        android:textColor="@android:color/white"
-        android:textSize="14sp"
-        android:visibility="gone" />
+        android:layout_gravity="top"
+        android:layout_marginStart="@dimen/gallery_rail_width"
+        android:layout_marginEnd="@dimen/gallery_rail_width"
+        android:layout_marginTop="16dp">
 
-    <Button
-        android:id="@+id/update_button"
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:layout_gravity="top|start"
-        android:layout_marginTop="16dp"
-        android:layout_marginStart="16dp"
-        android:background="@drawable/camera_picker_background"
-        android:minWidth="96dp"
-        android:maxWidth="112dp"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:textSize="14sp"
-        android:text="@string/app_updates"
-        android:textAllCaps="false"
-        android:textColor="@android:color/white" />
+        <Button
+            android:id="@+id/wifi_camera_picker"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_gravity="center"
+            android:background="@drawable/camera_picker_background"
+            android:ellipsize="end"
+            android:maxWidth="320dp"
+            android:maxLines="1"
+            android:minHeight="48dp"
+            android:minWidth="48dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="@string/wifi_camera_picker_title"
+            android:textAllCaps="false"
+            android:textColor="@android:color/white"
+            android:textSize="14sp"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <LinearLayout
         android:id="@+id/recording_indicator"
@@ -109,7 +100,7 @@
         android:id="@+id/media_preview_panel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginEnd="112dp"
+        android:layout_marginEnd="@dimen/gallery_rail_width"
         android:background="#D9000000"
         android:clickable="true"
         android:focusable="true"
@@ -188,7 +179,7 @@
 
     <FrameLayout
         android:id="@+id/gallery_rail"
-        android:layout_width="112dp"
+        android:layout_width="@dimen/gallery_rail_width"
         android:layout_height="match_parent"
         android:layout_gravity="end"
         android:background="@drawable/gallery_rail_background"
@@ -203,30 +194,53 @@
             android:layout_gravity="start"
             android:background="@drawable/gallery_separator" />
 
-        <FrameLayout
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_marginStart="6dp"
-            android:background="@drawable/gallery_content_frame_background"
-            android:padding="6dp">
+            android:orientation="vertical">
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/media_recycler"
+            <Button
+                android:id="@+id/update_button"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:clipToPadding="false"
-                android:overScrollMode="never" />
+                android:layout_height="48dp"
+                android:background="@drawable/camera_picker_background"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:textSize="14sp"
+                android:text="@string/app_updates"
+                android:contentDescription="@string/check_for_updates"
+                android:textAllCaps="false"
+                android:textColor="@android:color/white" />
 
-            <TextView
-                android:id="@+id/empty_gallery_text"
+            <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:text="@string/empty_gallery"
-                android:textColor="#CCFFFFFF"
-                android:textSize="12sp" />
-        </FrameLayout>
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/gallery_content_frame_background"
+                android:padding="6dp">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/media_recycler"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:overScrollMode="never" />
+
+                <TextView
+                    android:id="@+id/empty_gallery_text"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:text="@string/empty_gallery"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="12sp" />
+            </FrameLayout>
+        </LinearLayout>
     </FrameLayout>
 
     <ImageButton

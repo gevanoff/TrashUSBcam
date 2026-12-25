@@ -142,7 +142,7 @@ The preview's share symbol creates a one-viewer, video-only browser link that ca
 
 ## In-app updates
 
-Tap **Updates** at the upper-left of the camera screen. Finish recording or
+Tap **Updates** at the top of the gallery rail on the camera screen. Finish recording or
 capturing and stop live sharing first. The app shows the installed version and
 lets you **Choose signed APK from Files** even before an online feed exists.
 The app never installs in the background: Android owns the final confirmation

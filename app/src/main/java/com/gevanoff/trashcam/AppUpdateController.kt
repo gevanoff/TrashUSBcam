@@ -171,8 +171,8 @@ internal class AppUpdateController(private val activity: androidx.appcompat.app.
 
     private fun setButton() {
         button?.apply {
-            text = if (available != null) "Update ready" else "Updates"
-            contentDescription = available?.let { "Update available, version ${it.build.versionName}" } ?: "Check for updates"
+            text = if (available != null) "Update!" else activity.getString(R.string.app_updates)
+            contentDescription = available?.let { "Update available, version ${it.build.versionName}" } ?: activity.getString(R.string.check_for_updates)
         }
     }
 

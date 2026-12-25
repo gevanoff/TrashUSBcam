@@ -1276,7 +1276,6 @@ class UsbCameraFragment : CameraFragment() {
 
     private fun setRecordingState(recording: Boolean) {
         isRecording = recording
-        binding?.updateButton?.visibility = if (recording) View.GONE else View.VISIBLE
         binding?.recordingIndicator?.visibility = if (recording) View.VISIBLE else View.GONE
         binding?.captureVideoButton?.apply {
             setImageResource(if (recording) R.drawable.ic_stop_24 else R.drawable.ic_videocam_24)
